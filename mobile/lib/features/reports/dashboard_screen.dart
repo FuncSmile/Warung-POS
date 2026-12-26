@@ -18,14 +18,28 @@ class DashboardScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        title: Row(
           children: [
-            Text(user?.shop.name ?? 'WarungPOS',
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-            Text(
-              'Halo, ${user?.name ?? 'Owner'}',
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            Image.asset(
+              'assets/images/app_logo.png',
+              height: 34,
+              fit: BoxFit.contain,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(user?.shop.name ?? 'WarungPOS',
+                      style: const TextStyle(
+                          fontSize: 18, fontWeight: FontWeight.w800)),
+                  Text(
+                    'Halo, ${user?.name ?? 'Owner'}',
+                    style:
+                        TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                  ),
+                ],
+              ),
             ),
           ],
         ),

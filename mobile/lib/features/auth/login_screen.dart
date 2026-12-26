@@ -49,7 +49,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Icon(Icons.coffee, size: 60, color: AppTheme.primary),
+                  Center(
+                    child: Image.asset(
+                      'assets/images/app_logo.png',
+                      height: 92,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
                   const SizedBox(height: 12),
                   const Text(
                     'WarungPOS',

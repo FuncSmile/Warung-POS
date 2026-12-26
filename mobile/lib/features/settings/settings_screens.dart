@@ -207,7 +207,12 @@ class AppSettingsScreen extends ConsumerWidget {
             child: Column(
               children: [
                 ListTile(
-                  leading: const Icon(Icons.storefront, color: AppTheme.primary),
+                  leading: Image.asset(
+                    'assets/images/app_logo.png',
+                    width: 36,
+                    height: 36,
+                    fit: BoxFit.contain,
+                  ),
                   title: Text(user?.shop.name ?? 'WarungPOS'),
                   subtitle: Text('${user?.name ?? ''} • ${user?.shop.timezone ?? 'Asia/Jakarta'}'),
                   trailing: const Icon(Icons.chevron_right),
