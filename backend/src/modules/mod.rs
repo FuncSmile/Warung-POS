@@ -1,0 +1,9 @@
+pub mod auth;
+pub mod customers;
+pub mod debts;
+pub mod payments;
+pub mod products;
+pub mod reminders;
+pub mod reports;
+pub mod transactions;
+pub mod whatsapp;
