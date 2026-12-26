@@ -10,9 +10,9 @@ class ApiConstants {
     defaultValue: '',
   );
 
-  /// Backend ngrok URL used automatically for Android APK builds.
+  /// Production backend URL used automatically for Android APK builds.
   static const String _defaultAndroidBaseUrl =
-      'https://selection-polyester-negligent.ngrok-free.dev/api/v1';
+      'https://warungposapi.sandboxx.id/api/v1';
   static const int _defaultPort = 8080;
 
   static String get baseUrl {

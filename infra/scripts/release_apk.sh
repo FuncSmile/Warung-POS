@@ -14,7 +14,7 @@ PUBSPEC_FILE="${ROOT_DIR}/mobile/pubspec.yaml"
 MOBILE_DIR="${ROOT_DIR}/mobile"
 BACKEND_ENV="${ROOT_DIR}/backend/.env"
 RELEASES_DIR="${ROOT_DIR}/backend/releases"
-DEFAULT_BASE_URL="https://selection-polyester-negligent.ngrok-free.dev"
+DEFAULT_BASE_URL="https://warungposapi.sandboxx.id"
 
 NEW_VERSION=""
 RELEASE_NOTES="Perbaikan bug dan peningkatan performa"
