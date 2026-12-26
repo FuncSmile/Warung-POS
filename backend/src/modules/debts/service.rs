@@ -169,16 +169,20 @@ pub fn build_debt_reminder_message(ctx: &DebtReminderContext) -> String {
     };
 
     format!(
-        "Yth. Bapak/Ibu,\n\n\
+        "halo pelanggan Sans!!,\n\n\
 Melalui pesan ini, kami ingin menyampaikan pengingat terkait rincian transaksi berikut:\n\n\
 • Tanggal: {}\n\
 • Kuantitas:\n\
 {}\n\
-• Total Harga: {}\n\n\
+• Total Harga: {}\n\
+• Sudah Dibayar: {}\n\
+• Sisa Pembayaran: {}\n\n\
 Mohon kesediaannya untuk melakukan penyelesaian pembayaran sesuai jadwal yang telah ditentukan. Apabila pembayaran telah dilakukan, silakan abaikan pesan ini atau kirimkan bukti pembayaran untuk proses verifikasi.\n\n\
 Terima kasih atas kerja samanya.",
         dates_text,
         items_text,
+        format_rupiah(ctx.total_debt),
+        format_rupiah(ctx.total_paid),
         format_rupiah(ctx.remaining_debt),
     )
 }
@@ -454,13 +458,15 @@ mod tests {
         let msg = build_debt_reminder_message(&ctx);
         assert_eq!(
             msg,
-            "Yth. Bapak/Ibu,\n\n\
+            "halo pelanggan Sans!!,\n\n\
 Melalui pesan ini, kami ingin menyampaikan pengingat terkait rincian transaksi berikut:\n\n\
 • Tanggal: 25 Desember 2026\n\
 • Kuantitas:\n\
 Good Day Freeze + Ice Roast: 5\n\
 Indomie + Telor: 3\n\
-• Total Harga: Rp44.000\n\n\
+• Total Harga: Rp89.000\n\
+• Sudah Dibayar: Rp45.000\n\
+• Sisa Pembayaran: Rp44.000\n\n\
 Mohon kesediaannya untuk melakukan penyelesaian pembayaran sesuai jadwal yang telah ditentukan. Apabila pembayaran telah dilakukan, silakan abaikan pesan ini atau kirimkan bukti pembayaran untuk proses verifikasi.\n\n\
 Terima kasih atas kerja samanya."
         );
@@ -480,6 +486,8 @@ Terima kasih atas kerja samanya."
         };
         let msg = build_debt_reminder_message(&ctx);
         assert!(msg.contains("• Tanggal: 24 Desember 2026, 25 Desember 2026\n"));
-        assert!(msg.contains("• Kuantitas:\n-\n• Total Harga: Rp20.000"));
+        assert!(msg.contains(
+            "• Kuantitas:\n-\n• Total Harga: Rp20.000\n• Sudah Dibayar: Rp0\n• Sisa Pembayaran: Rp20.000"
+        ));
     }
 }

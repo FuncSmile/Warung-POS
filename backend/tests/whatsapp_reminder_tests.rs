@@ -861,15 +861,18 @@ async fn wa_test_20_reminder_message_excludes_paid_and_includes_unpaid_partial_i
     assert_eq!(st, StatusCode::OK);
 
     let msg = detail["data"]["reminder_message"].as_str().unwrap();
-    assert!(msg.contains("Yth. Bapak/Ibu,"), "msg: {}", msg);
+    assert!(msg.contains("halo pelanggan Sans!!,"), "msg: {}", msg);
     assert!(msg.contains("• Tanggal: "), "msg: {}", msg);
     assert!(msg.contains("• Kuantitas:\n"), "msg: {}", msg);
     assert!(msg.contains("Good Day: 3"), "msg: {}", msg);
     assert!(msg.contains("Indomie: 2"), "msg: {}", msg);
-    assert!(msg.contains("• Total Harga: Rp21.000"), "msg: {}", msg);
+    assert!(msg.contains("• Total Harga: Rp56.000"), "msg: {}", msg);
+    assert!(msg.contains("• Sudah Dibayar: Rp35.000"), "msg: {}", msg);
+    assert!(msg.contains("• Sisa Pembayaran: Rp21.000"), "msg: {}", msg);
     assert!(!msg.contains("Kopi Lunas"), "PAID item leaked: {}", msg);
 
     let url = detail["data"]["click_to_chat_url"].as_str().unwrap();
+    assert!(url.contains("Rp35.000"), "url: {}", url);
     assert!(url.contains("Rp21.000"), "url: {}", url);
 
     // Isolate active reminder job (note: rem_id was cancelled when tx_paid was paid off)
@@ -893,7 +896,17 @@ async fn wa_test_20_reminder_message_excludes_paid_and_includes_unpaid_partial_i
     assert!(sent_text.contains("Good Day: 3"), "sent: {}", sent_text);
     assert!(sent_text.contains("Indomie: 2"), "sent: {}", sent_text);
     assert!(
-        sent_text.contains("• Total Harga: Rp21.000"),
+        sent_text.contains("• Total Harga: Rp56.000"),
+        "sent: {}",
+        sent_text
+    );
+    assert!(
+        sent_text.contains("• Sudah Dibayar: Rp35.000"),
+        "sent: {}",
+        sent_text
+    );
+    assert!(
+        sent_text.contains("• Sisa Pembayaran: Rp21.000"),
         "sent: {}",
         sent_text
     );
