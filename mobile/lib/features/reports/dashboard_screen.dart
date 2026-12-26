@@ -63,7 +63,10 @@ class DashboardScreen extends ConsumerWidget {
           onRetry: () => ref.invalidate(dashboardSummaryProvider),
         ),
         data: (d) => RefreshIndicator(
-          onRefresh: () async => ref.invalidate(dashboardSummaryProvider),
+          onRefresh: () async {
+            ref.invalidate(dashboardSummaryProvider);
+            await ref.read(authProvider.notifier).refreshProfile();
+          },
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [

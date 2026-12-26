@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:warungpos/core/network/dio_client.dart';
 import 'package:warungpos/core/storage/secure_storage.dart';
+import 'package:warungpos/core/utils/data_sync.dart';
 import 'package:warungpos/core/utils/formatters.dart';
 import 'package:warungpos/core/widgets/common_widgets.dart';
 import 'package:warungpos/features/app_update/app_update.dart';
@@ -422,6 +423,81 @@ void main() {
       expect(find.text('Wajib Update Aplikasi'), findsOneWidget);
       expect(find.text('Nanti'), findsNothing);
       expect(find.text('Update Sekarang'), findsOneWidget);
+    });
+  });
+
+  group('Multi-Device Data Sync', () {
+    testWidgets('invalidateTabData and invalidateAllTenantData reload cached providers',
+        (tester) async {
+      var catsCalls = 0;
+      var debtsCalls = 0;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            categoriesProvider.overrideWith((_) async {
+              catsCalls++;
+              return [CategoryModel(id: 'c$catsCalls', name: 'Kat $catsCalls')];
+            }),
+            debtSummaryProvider.overrideWith((_) async {
+              debtsCalls++;
+              return DebtSummaryModel(
+                totalOutstandingDebt: debtsCalls * 10000,
+                totalDebtCustomers: 1,
+                totalUnpaidTransactions: 1,
+                collectedToday: 0,
+                collectedThisMonth: 0,
+              );
+            }),
+          ],
+          child: MaterialApp(
+            home: Consumer(
+              builder: (ctx, ref, _) {
+                final cats = ref.watch(categoriesProvider);
+                final debts = ref.watch(debtSummaryProvider);
+                return Scaffold(
+                  body: Column(
+                    children: [
+                      Text(cats.maybeWhen(
+                        data: (v) => v.first.name,
+                        orElse: () => 'loading-cats',
+                      )),
+                      Text(debts.maybeWhen(
+                        data: (v) => '${v.totalOutstandingDebt}',
+                        orElse: () => 'loading-debts',
+                      )),
+                      ElevatedButton(
+                        onPressed: () => invalidateTabData(ref, 2),
+                        child: const Text('SyncTab2'),
+                      ),
+                      ElevatedButton(
+                        onPressed: () => invalidateAllTenantData(ref),
+                        child: const Text('SyncAll'),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+      expect(find.text('Kat 1'), findsOneWidget);
+      expect(find.text('10000'), findsOneWidget);
+
+      // Refresh only tab 2 (Utang) -> debts reloads, categories stays cached
+      await tester.tap(find.text('SyncTab2'));
+      await tester.pumpAndSettle();
+      expect(find.text('Kat 1'), findsOneWidget);
+      expect(find.text('20000'), findsOneWidget);
+
+      // Refresh all -> both reload
+      await tester.tap(find.text('SyncAll'));
+      await tester.pumpAndSettle();
+      expect(find.text('Kat 2'), findsOneWidget);
+      expect(find.text('30000'), findsOneWidget);
     });
   });
 }

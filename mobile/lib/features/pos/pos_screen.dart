@@ -57,6 +57,15 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       appBar: AppBar(
         title: const Text('Kasir (POS)'),
         actions: [
+          IconButton(
+            tooltip: 'Sinkronkan Data',
+            icon: const Icon(Icons.refresh),
+            onPressed: () {
+              ref.invalidate(productsListProvider(filter));
+              ref.invalidate(categoriesProvider);
+              ref.invalidate(customersListProvider);
+            },
+          ),
           if (cart.items.isNotEmpty)
             TextButton(
               onPressed: () => ref.read(posCartProvider.notifier).clear(),
@@ -126,8 +135,15 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                     ),
                   );
                 }
-                return GridView.builder(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+                return RefreshIndicator(
+                  onRefresh: () async {
+                    ref.invalidate(productsListProvider(filter));
+                    ref.invalidate(categoriesProvider);
+                    ref.invalidate(customersListProvider);
+                  },
+                  child: GridView.builder(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
                   gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: 2,
                     mainAxisSpacing: 10,
@@ -204,6 +220,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                       ),
                     );
                   },
+                ),
                 );
               },
             ),
