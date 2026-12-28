@@ -14,6 +14,7 @@ import 'package:warungpos/features/auth/login_screen.dart';
 import 'package:warungpos/features/auth/register_screen.dart';
 import 'package:warungpos/features/customers/customers_data.dart';
 import 'package:warungpos/features/customers/customers_screens.dart';
+import 'package:warungpos/features/debts/debt_transaction_detail_screen.dart';
 import 'package:warungpos/features/debts/debts_data.dart';
 import 'package:warungpos/features/debts/debts_screens.dart';
 import 'package:warungpos/features/pos/pos_provider.dart';
@@ -166,7 +167,59 @@ void main() {
   });
 
   group('Debt Detail, Reminder Countdown, Dialog & Error State', () {
-    testWidgets('Debt detail displays customer totals and payment button', (tester) async {
+    test('TransactionSummaryModel parses ordered items from debt detail JSON', () {
+      final tx = TransactionSummaryModel.fromJson({
+        'id': 't1',
+        'transaction_number': 'TRX-20261228-5E4A6783BF',
+        'transaction_type': 'CREDIT',
+        'total_amount': 108000,
+        'total_paid': 50000,
+        'remaining_debt': 58000,
+        'payment_status': 'PARTIAL',
+        'transaction_status': 'ACTIVE',
+        'created_at': '2026-12-28T10:00:00Z',
+        'items': [
+          {
+            'id': 'i1',
+            'product_id': 'p1',
+            'product_name': 'Kopi Susu',
+            'quantity': 3,
+            'unit_price': 18000,
+            'subtotal': 54000,
+          },
+          {
+            'id': 'i2',
+            'product_id': 'p2',
+            'product_name': 'Roti Bakar',
+            'quantity': 3,
+            'unit_price': 18000,
+            'subtotal': 54000,
+          },
+        ],
+      });
+
+      expect(tx.items, hasLength(2));
+      expect(tx.items.first.productName, 'Kopi Susu');
+      expect(tx.items.first.quantity, 3);
+      expect(tx.items.first.subtotal, 54000);
+      expect(
+        TransactionSummaryModel.fromJson({
+          'id': 't2',
+          'transaction_number': 'TRX-002',
+          'transaction_type': 'CREDIT',
+          'total_amount': 10000,
+          'total_paid': 0,
+          'remaining_debt': 10000,
+          'payment_status': 'UNPAID',
+          'transaction_status': 'ACTIVE',
+          'created_at': '2026-12-28T10:00:00Z',
+        }).items,
+        isEmpty,
+      );
+    });
+
+    testWidgets('Debt detail list stays compact and navigates to transaction detail',
+        (tester) async {
       final detail = CustomerDebtDetailModel(
         customerId: 'c1',
         customerName: 'Andi',
@@ -188,6 +241,22 @@ void main() {
             paymentStatus: 'PARTIAL',
             transactionStatus: 'ACTIVE',
             createdAt: DateTime.utc(2026, 12, 24),
+            items: const [
+              TransactionItemModel(
+                id: 'i1',
+                productName: 'Kopi Susu',
+                quantity: 3,
+                unitPrice: 10000,
+                subtotal: 30000,
+              ),
+              TransactionItemModel(
+                id: 'i2',
+                productName: 'Roti Bakar',
+                quantity: 1,
+                unitPrice: 20000,
+                subtotal: 20000,
+              ),
+            ],
           ),
         ],
         paymentHistory: const [],
@@ -203,8 +272,160 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Andi'), findsOneWidget);
-      expect(find.text('Rp30.000'), findsOneWidget);
+      expect(find.text('TRX-001'), findsOneWidget);
+      expect(find.textContaining('Total Rp50.000'), findsOneWidget);
+      expect(find.text('Rincian Pesanan (2)'), findsNothing);
+      expect(find.text('Kopi Susu'), findsNothing);
+      expect(find.text('Bayar Utang'), findsNothing);
+      expect(find.byIcon(Icons.chevron_right_rounded), findsOneWidget);
+    });
+
+    testWidgets('Unpaid debt transaction detail shows items expanded and pay button',
+        (tester) async {
+      final detail = CustomerDebtDetailModel(
+        customerId: 'c1',
+        customerName: 'Andi',
+        whatsappPhone: '+6281234567890',
+        whatsappOptIn: true,
+        totalDebt: 50000,
+        totalPaid: 20000,
+        remainingDebt: 30000,
+        reminderMessage: 'Halo Andi',
+        clickToChatUrl: 'https://api.whatsapp.com/send/?phone=6281234567890',
+        transactions: [
+          TransactionSummaryModel(
+            id: 't1',
+            transactionNumber: 'TRX-001',
+            transactionType: 'CREDIT',
+            totalAmount: 50000,
+            totalPaid: 20000,
+            remainingDebt: 30000,
+            paymentStatus: 'PARTIAL',
+            transactionStatus: 'ACTIVE',
+            createdAt: DateTime.utc(2026, 12, 24),
+            items: const [
+              TransactionItemModel(
+                id: 'i1',
+                productName: 'Kopi Susu',
+                quantity: 3,
+                unitPrice: 10000,
+                subtotal: 30000,
+              ),
+              TransactionItemModel(
+                id: 'i2',
+                productName: 'Roti Bakar',
+                quantity: 1,
+                unitPrice: 20000,
+                subtotal: 20000,
+              ),
+            ],
+          ),
+        ],
+        paymentHistory: const [],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            customerDebtDetailProvider('c1').overrideWith((_) async => detail),
+          ],
+          child: const MaterialApp(
+            home: DebtTransactionDetailScreen(
+              customerId: 'c1',
+              transactionId: 't1',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Andi'), findsOneWidget);
+      expect(find.text('TRX-001'), findsOneWidget);
       expect(find.text('Bayar Utang'), findsOneWidget);
+      expect(find.text('Rincian Pesanan (2)'), findsOneWidget);
+      expect(find.text('Sembunyikan'), findsOneWidget);
+      expect(find.text('Kopi Susu'), findsOneWidget);
+      expect(find.text('3 × Rp10.000'), findsOneWidget);
+      expect(find.text('Roti Bakar'), findsOneWidget);
+      expect(find.text('1 × Rp20.000'), findsOneWidget);
+    });
+
+    testWidgets('Paid debt transaction keeps items available via show/hide toggle',
+        (tester) async {
+      final detail = CustomerDebtDetailModel(
+        customerId: 'c1',
+        customerName: 'Andi',
+        whatsappPhone: '+6281234567890',
+        whatsappOptIn: true,
+        totalDebt: 50000,
+        totalPaid: 50000,
+        remainingDebt: 0,
+        reminderMessage: 'Halo Andi',
+        transactions: [
+          TransactionSummaryModel(
+            id: 't2',
+            transactionNumber: 'TRX-002',
+            transactionType: 'CREDIT',
+            totalAmount: 50000,
+            totalPaid: 50000,
+            remainingDebt: 0,
+            paymentStatus: 'PAID',
+            transactionStatus: 'ACTIVE',
+            createdAt: DateTime.utc(2026, 12, 24),
+            items: const [
+              TransactionItemModel(
+                id: 'i1',
+                productName: 'Kopi Susu',
+                quantity: 3,
+                unitPrice: 10000,
+                subtotal: 30000,
+              ),
+              TransactionItemModel(
+                id: 'i2',
+                productName: 'Roti Bakar',
+                quantity: 1,
+                unitPrice: 20000,
+                subtotal: 20000,
+              ),
+            ],
+          ),
+        ],
+        paymentHistory: const [],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            customerDebtDetailProvider('c1').overrideWith((_) async => detail),
+          ],
+          child: const MaterialApp(
+            home: DebtTransactionDetailScreen(
+              customerId: 'c1',
+              transactionId: 't2',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Bayar Utang'), findsNothing);
+      expect(find.text('Utang ini sudah lunas'), findsOneWidget);
+      expect(find.text('Rincian Pesanan (2)'), findsOneWidget);
+      expect(find.text('Tampilkan'), findsOneWidget);
+      expect(find.text('Kopi Susu'), findsNothing);
+      expect(find.text('Roti Bakar'), findsNothing);
+
+      await tester.tap(find.text('Tampilkan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sembunyikan'), findsOneWidget);
+      expect(find.text('Kopi Susu'), findsOneWidget);
+      expect(find.text('3 × Rp10.000'), findsOneWidget);
+      expect(find.text('Roti Bakar'), findsOneWidget);
+      expect(find.text('1 × Rp20.000'), findsOneWidget);
+
+      await tester.tap(find.text('Sembunyikan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tampilkan'), findsOneWidget);
+      expect(find.text('Kopi Susu'), findsNothing);
     });
 
     testWidgets('Reminder countdown renders backend-anchored remaining time', (tester) async {

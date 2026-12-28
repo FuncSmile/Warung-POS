@@ -8,6 +8,7 @@ import '../features/auth/login_screen.dart';
 import '../features/auth/register_screen.dart';
 import '../features/customers/customers_data.dart';
 import '../features/customers/customers_screens.dart';
+import '../features/debts/debt_transaction_detail_screen.dart';
 import '../features/debts/debts_screens.dart';
 import '../features/pos/pos_screen.dart';
 import '../features/products/products_data.dart';
@@ -132,6 +133,13 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/debts/customers/:id',
         builder: (_, state) =>
             CustomerDebtDetailScreen(customerId: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/debts/customers/:customerId/transactions/:transactionId',
+        builder: (_, state) => DebtTransactionDetailScreen(
+          customerId: state.pathParameters['customerId']!,
+          transactionId: state.pathParameters['transactionId']!,
+        ),
       ),
       GoRoute(path: '/reports', builder: (_, __) => const ReportsScreen()),
       GoRoute(path: '/reminders', builder: (_, __) => const RemindersScreen()),
