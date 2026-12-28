@@ -105,6 +105,7 @@ class TransactionSummaryModel {
     required this.transactionStatus,
     this.notes,
     required this.createdAt,
+    this.items = const [],
   });
 
   final String id;
@@ -120,6 +121,7 @@ class TransactionSummaryModel {
   final String transactionStatus;
   final String? notes;
   final DateTime createdAt;
+  final List<TransactionItemModel> items;
 
   factory TransactionSummaryModel.fromJson(Map<String, dynamic> json) =>
       TransactionSummaryModel(
@@ -136,6 +138,10 @@ class TransactionSummaryModel {
         transactionStatus: json['transaction_status'] as String,
         notes: json['notes'] as String?,
         createdAt: DateTime.parse(json['created_at'] as String),
+        items: (json['items'] as List<dynamic>? ?? const [])
+            .map(
+                (e) => TransactionItemModel.fromJson(e as Map<String, dynamic>))
+            .toList(),
       );
 }
 

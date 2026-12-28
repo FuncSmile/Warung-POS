@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use chrono_tz::Tz;
 use sqlx::{FromRow, PgConnection, PgPool};
@@ -11,10 +13,11 @@ use crate::{
     },
     modules::{
         debts::dto::{
-            CustomerDebtDetailDto, CustomerDebtSummaryDto, DebtSummaryDto, ListDebtsQuery,
+            CustomerDebtDetailDto, CustomerDebtSummaryDto, CustomerDebtTransactionDto,
+            DebtSummaryDto, ListDebtsQuery,
         },
         transactions::{
-            dto::{PaymentRecordDto, TransactionSummaryDto},
+            dto::{PaymentRecordDto, TransactionItemDto, TransactionSummaryDto},
             service::{get_shop_timezone, naive_date_start_utc},
         },
     },
@@ -27,6 +30,17 @@ pub struct DebtReminderContext {
     pub remaining_debt: i64,
     pub dates: Vec<String>,
     pub items: Vec<(String, i64)>,
+}
+
+#[derive(Debug, FromRow)]
+struct DebtTransactionItemRow {
+    transaction_id: Uuid,
+    id: Uuid,
+    product_id: Option<Uuid>,
+    product_name: String,
+    quantity: i32,
+    unit_price: i64,
+    subtotal: i64,
 }
 
 #[derive(Debug, FromRow)]
@@ -350,7 +364,7 @@ pub async fn get_customer_debt_detail(
         return Err(AppError::not_found("Pelanggan tidak ditemukan"));
     };
 
-    let transactions = sqlx::query_as::<_, TransactionSummaryDto>(
+    let transaction_summaries = sqlx::query_as::<_, TransactionSummaryDto>(
         "SELECT t.id, t.transaction_number, t.customer_id, c.name AS customer_name,
                 c.whatsapp_phone AS customer_whatsapp_phone,
                 t.transaction_type, t.total_amount,
@@ -375,6 +389,49 @@ pub async fn get_customer_debt_detail(
     .bind(customer_id)
     .fetch_all(pool)
     .await?;
+
+    let transaction_ids: Vec<Uuid> = transaction_summaries.iter().map(|t| t.id).collect();
+    let item_rows = if transaction_ids.is_empty() {
+        Vec::new()
+    } else {
+        sqlx::query_as::<_, DebtTransactionItemRow>(
+            "SELECT ti.transaction_id, ti.id, ti.product_id, ti.product_name,
+                    ti.quantity, ti.unit_price, ti.subtotal
+             FROM transaction_items ti
+             JOIN transactions t ON t.id = ti.transaction_id
+             WHERE ti.transaction_id = ANY($1) AND t.user_id = $2
+             ORDER BY ti.product_name ASC, ti.id ASC",
+        )
+        .bind(&transaction_ids)
+        .bind(user_id)
+        .fetch_all(pool)
+        .await?
+    };
+
+    let mut items_by_transaction: HashMap<Uuid, Vec<TransactionItemDto>> = HashMap::new();
+    for row in item_rows {
+        items_by_transaction
+            .entry(row.transaction_id)
+            .or_default()
+            .push(TransactionItemDto {
+                id: row.id,
+                product_id: row.product_id,
+                product_name: row.product_name,
+                quantity: row.quantity,
+                unit_price: row.unit_price,
+                subtotal: row.subtotal,
+            });
+    }
+
+    let transactions: Vec<CustomerDebtTransactionDto> = transaction_summaries
+        .into_iter()
+        .map(|transaction| {
+            let items = items_by_transaction
+                .remove(&transaction.id)
+                .unwrap_or_default();
+            CustomerDebtTransactionDto::from_summary(transaction, items)
+        })
+        .collect();
 
     let payment_history = sqlx::query_as::<_, PaymentRecordDto>(
         "SELECT p.id, p.transaction_id, t.transaction_number, c.name AS customer_name,

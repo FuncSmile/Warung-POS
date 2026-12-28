@@ -1,13 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:uuid/uuid.dart';
 
 import '../../app/theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/common_widgets.dart';
-import '../reports/reports_data.dart';
-import '../transactions/transactions_data.dart';
 import '../whatsapp/whatsapp_launcher.dart';
 import 'debts_data.dart';
 
@@ -174,145 +171,6 @@ class CustomerDebtDetailScreen extends ConsumerWidget {
   const CustomerDebtDetailScreen({super.key, required this.customerId});
   final String customerId;
 
-  Future<void> _openPaymentDialog(
-    BuildContext context,
-    WidgetRef ref,
-    CustomerDebtDetailModel detail,
-    TransactionSummaryModel tx,
-  ) async {
-    final amountCtrl = TextEditingController();
-    final notesCtrl = TextEditingController();
-    String method = 'CASH';
-
-    final submitted = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) => AlertDialog(
-          title: Text('Bayar Utang • ${tx.transactionNumber}'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Sisa utang: ${Formatters.rupiah(tx.remainingDebt)}',
-                  style: const TextStyle(
-                      fontWeight: FontWeight.w700, color: AppTheme.danger),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  key: const Key('debt_payment_amount_field'),
-                  controller: amountCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText: 'Jumlah Pembayaran',
-                    prefixText: 'Rp',
-                    suffixIcon: TextButton(
-                      onPressed: () {
-                        amountCtrl.text = tx.remainingDebt.toString();
-                      },
-                      child: const Text('Lunas'),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  initialValue: method,
-                  decoration:
-                      const InputDecoration(labelText: 'Metode Pembayaran'),
-                  items: const [
-                    DropdownMenuItem(value: 'CASH', child: Text('Tunai')),
-                    DropdownMenuItem(
-                        value: 'BANK_TRANSFER', child: Text('Transfer Bank')),
-                  ],
-                  onChanged: (v) => setState(() => method = v ?? 'CASH'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: notesCtrl,
-                  decoration:
-                      const InputDecoration(labelText: 'Catatan (opsional)'),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Batal')),
-            FilledButton(
-              key: const Key('debt_payment_submit_button'),
-              style: FilledButton.styleFrom(minimumSize: const Size(100, 40)),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Simpan'),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    if (submitted != true) return;
-    final rawAmount = amountCtrl.text.trim();
-    final isValidDigits = RegExp(r'^\d+$').hasMatch(rawAmount);
-    final isValidGrouped = RegExp(r'^\d{1,3}(\.\d{3})*$').hasMatch(rawAmount);
-    final amount = (isValidDigits || isValidGrouped)
-        ? int.tryParse(rawAmount.replaceAll('.', ''))
-        : null;
-    if (amount == null || amount <= 0 || amount > tx.remainingDebt) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text(
-                  'Nominal pembayaran harus > 0 dan tidak melebihi sisa utang')),
-        );
-      }
-      return;
-    }
-
-    final idempotencyKey = const Uuid().v4();
-    try {
-      final res = await ref.read(transactionsRepositoryProvider).addPayment(
-            transactionId: tx.id,
-            amount: amount,
-            paymentMethod: method,
-            notes: notesCtrl.text.trim(),
-            idempotencyKey: idempotencyKey,
-          );
-      ref.invalidate(customerDebtDetailProvider(customerId));
-      ref.invalidate(debtsListProvider);
-      ref.invalidate(debtSummaryProvider);
-      ref.invalidate(dashboardSummaryProvider);
-
-      if (!context.mounted) return;
-      final newRem = (res['remaining_debt'] as num).toInt();
-      final newStatus = res['payment_status'] as String;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-              'Pembayaran berhasil • Sisa ${Formatters.rupiah(newRem)} ($newStatus)'),
-          action: detail.whatsappPhone != null
-              ? SnackBarAction(
-                  label: 'Kirim WA',
-                  onPressed: () {
-                    final msg =
-                        'Halo ${detail.customerName},\nPembayaran sebesar ${Formatters.rupiah(amount)} untuk ${tx.transactionNumber} telah diterima.\nSisa utang: ${Formatters.rupiah(newRem)}\nStatus: $newStatus.\nTerima kasih.';
-                    WhatsAppLauncher.launchClickToChat(
-                      phone: detail.whatsappPhone!,
-                      message: msg,
-                    );
-                  },
-                )
-              : null,
-        ),
-      );
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.toString())));
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final detailAsync = ref.watch(customerDebtDetailProvider(customerId));
@@ -376,39 +234,43 @@ class CustomerDebtDetailScreen extends ConsumerWidget {
               ...detail.transactions.map(
                 (tx) => Card(
                   margin: const EdgeInsets.only(bottom: 10),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(tx.transactionNumber,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w700)),
-                            StatusBadge.forPayment(tx.paymentStatus),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(Formatters.tanggalWaktu(tx.createdAt),
-                            style: TextStyle(
-                                fontSize: 12, color: Colors.grey.shade700)),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Total ${Formatters.rupiah(tx.totalAmount)} • Dibayar ${Formatters.rupiah(tx.totalPaid)} • Sisa ${Formatters.rupiah(tx.remainingDebt)}',
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        if (tx.remainingDebt > 0) ...[
-                          const SizedBox(height: 10),
-                          FilledButton.icon(
-                            onPressed: () =>
-                                _openPaymentDialog(context, ref, detail, tx),
-                            icon: const Icon(Icons.payments_outlined),
-                            label: const Text('Bayar Utang'),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => context.push(
+                      '/debts/customers/${detail.customerId}/transactions/${tx.id}',
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  tx.transactionNumber,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              StatusBadge.forPayment(tx.paymentStatus),
+                              const SizedBox(width: 2),
+                              Icon(Icons.chevron_right_rounded,
+                                  size: 20, color: Colors.grey.shade500),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(Formatters.tanggalWaktu(tx.createdAt),
+                              style: TextStyle(
+                                  fontSize: 12, color: Colors.grey.shade700)),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Total ${Formatters.rupiah(tx.totalAmount)} • Dibayar ${Formatters.rupiah(tx.totalPaid)} • Sisa ${Formatters.rupiah(tx.remainingDebt)}',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),

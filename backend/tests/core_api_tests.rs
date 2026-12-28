@@ -574,6 +574,67 @@ async fn financial_core_cash_credit_payments_void_idempotency() {
         .await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(debt_detail["data"]["remaining_debt"], 50_000);
+    let debt_txs = debt_detail["data"]["transactions"].as_array().unwrap();
+    assert_eq!(debt_txs.len(), 2);
+    let tx2_debt = debt_txs
+        .iter()
+        .find(|t| t["id"].as_str() == Some(tx2_id.as_str()))
+        .expect("transaksi utang pertama harus ada di detail utang");
+    let tx2_items = tx2_debt["items"].as_array().unwrap();
+    assert_eq!(tx2_items.len(), 1);
+    assert_eq!(tx2_items[0]["product_name"], "Kopi Tubruk");
+    assert_eq!(tx2_items[0]["quantity"], 5);
+    assert_eq!(tx2_items[0]["unit_price"], 10_000);
+    assert_eq!(tx2_items[0]["subtotal"], 50_000);
+    let tx3_id = tx3["data"]["id"].as_str().unwrap();
+    let tx3_debt = debt_txs
+        .iter()
+        .find(|t| t["id"].as_str() == Some(tx3_id))
+        .expect("transaksi utang kedua harus ada di detail utang");
+    let tx3_items = tx3_debt["items"].as_array().unwrap();
+    assert_eq!(tx3_items.len(), 1);
+    assert_eq!(tx3_items[0]["product_name"], "Roti Bakar");
+    assert_eq!(tx3_items[0]["quantity"], 2);
+    assert_eq!(tx3_items[0]["unit_price"], 15_000);
+    assert_eq!(tx3_items[0]["subtotal"], 30_000);
+
+    // 6b. Transaksi yang sudah lunas tetap tampil di detail utang beserta itemnya
+    let (st, pay_off) = app
+        .request(
+            Method::POST,
+            &format!("/api/v1/transactions/{}/payments", tx2_id),
+            Some(&tok),
+            Some(json!({ "amount": 20000, "payment_method": "CASH" })),
+            &[],
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(pay_off["data"]["remaining_debt"], 0);
+    assert_eq!(pay_off["data"]["payment_status"], "PAID");
+
+    let (st, debt_detail_after_paid) = app
+        .request(
+            Method::GET,
+            &format!("/api/v1/debts/customers/{}", cust),
+            Some(&tok),
+            None,
+            &[],
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let paid_tx = debt_detail_after_paid["data"]["transactions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"].as_str() == Some(tx2_id.as_str()))
+        .expect("transaksi lunas harus tetap ada di riwayat utang");
+    assert_eq!(paid_tx["payment_status"], "PAID");
+    assert_eq!(paid_tx["remaining_debt"], 0);
+    let paid_items = paid_tx["items"].as_array().unwrap();
+    assert_eq!(paid_items.len(), 1);
+    assert_eq!(paid_items[0]["product_name"], "Kopi Tubruk");
+    assert_eq!(paid_items[0]["quantity"], 5);
+    assert_eq!(paid_items[0]["subtotal"], 50_000);
 
     // 7. Void paid transaction creates VOID_REFUND adjustment & restores stock (never deletes payment!)
     let (st, voided) = app
