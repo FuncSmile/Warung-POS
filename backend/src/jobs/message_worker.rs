@@ -270,56 +270,125 @@ async fn handle_single_event(
         };
         (Some(tx_id), "TRANSACTION_NOTIFICATION", body)
     } else {
-        let tx_id_opt = evt
-            .payload
-            .get("transaction_id")
-            .and_then(|v| v.as_str())
-            .and_then(|s| Uuid::parse_str(s).ok());
-        let Some(tx_id) = tx_id_opt else {
-            return Ok(());
-        };
-        let tx_number: String = sqlx::query_scalar(
-            "SELECT transaction_number FROM transactions WHERE id = $1 AND user_id = $2",
-        )
-        .bind(tx_id)
-        .bind(evt.user_id)
-        .fetch_optional(pool)
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-
         let amount = evt
             .payload
             .get("amount")
             .and_then(|v| v.as_i64())
             .unwrap_or(0);
-        let total_paid = evt
+
+        // Rincian transaksi yang dialokasikan pada pembayaran ini (bisa > 1 transaksi).
+        let mut allocation_rows: Vec<(String, i64)> = Vec::new();
+        let mut first_tx_id: Option<Uuid> = None;
+        if let Some(arr) = evt.payload.get("allocations").and_then(|v| v.as_array()) {
+            for item in arr {
+                let tx_id = item
+                    .get("transaction_id")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| Uuid::parse_str(s).ok());
+                if first_tx_id.is_none() {
+                    first_tx_id = tx_id;
+                }
+                let tx_number = match item.get("transaction_number").and_then(|v| v.as_str()) {
+                    Some(n) => n.to_string(),
+                    None => match tx_id {
+                        Some(id) => sqlx::query_scalar::<_, String>(
+                            "SELECT transaction_number FROM transactions WHERE id = $1 AND user_id = $2",
+                        )
+                        .bind(id)
+                        .bind(evt.user_id)
+                        .fetch_optional(pool)
+                        .await
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default(),
+                        None => String::new(),
+                    },
+                };
+                let alloc_amount = item.get("amount").and_then(|v| v.as_i64()).unwrap_or(0);
+                allocation_rows.push((tx_number, alloc_amount));
+            }
+        } else if let Some(tx_id) = evt
             .payload
-            .get("total_paid")
-            .and_then(|v| v.as_i64())
-            .unwrap_or(0);
-        let remaining = evt
-            .payload
-            .get("remaining_debt")
-            .and_then(|v| v.as_i64())
-            .unwrap_or(0);
-        let status = evt
-            .payload
-            .get("payment_status")
+            .get("transaction_id")
             .and_then(|v| v.as_str())
-            .unwrap_or("PARTIAL");
+            .and_then(|s| Uuid::parse_str(s).ok())
+        {
+            first_tx_id = Some(tx_id);
+            let tx_number: String = sqlx::query_scalar(
+                "SELECT transaction_number FROM transactions WHERE id = $1 AND user_id = $2",
+            )
+            .bind(tx_id)
+            .bind(evt.user_id)
+            .fetch_optional(pool)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+            allocation_rows.push((tx_number, amount));
+        }
+
+        // Utamakan snapshot total keseluruhan dari payload pembayaran.
+        // Untuk event lama yang belum punya snapshot, hitung live dari DB.
+        let snapshot = (
+            evt.payload
+                .get("customer_total_debt")
+                .and_then(|v| v.as_i64()),
+            evt.payload
+                .get("customer_total_paid")
+                .and_then(|v| v.as_i64()),
+            evt.payload
+                .get("customer_remaining_debt")
+                .and_then(|v| v.as_i64()),
+            evt.payload
+                .get("customer_payment_status")
+                .and_then(|v| v.as_str()),
+        );
+        let (total_debt, total_paid, remaining, status) = match snapshot {
+            (Some(td), Some(tp), Some(rem), Some(st)) => (td, tp, rem, st.to_string()),
+            _ => {
+                let totals: (i64, i64, i64) = sqlx::query_as(
+                    "SELECT COALESCE(SUM(t.total_amount), 0)::BIGINT,
+                            COALESCE(SUM(COALESCE(tp.paid, 0)), 0)::BIGINT,
+                            COALESCE(SUM(GREATEST(t.total_amount - COALESCE(tp.paid, 0), 0)), 0)::BIGINT
+                     FROM transactions t
+                     LEFT JOIN (
+                         SELECT transaction_id, SUM(amount)::BIGINT AS paid
+                         FROM transaction_payments
+                         WHERE user_id = $1
+                         GROUP BY transaction_id
+                     ) tp ON tp.transaction_id = t.id
+                     WHERE t.user_id = $1
+                       AND t.customer_id = $2
+                       AND t.transaction_status = 'ACTIVE'
+                       AND t.transaction_type = 'CREDIT'",
+                )
+                .bind(evt.user_id)
+                .bind(customer_id)
+                .fetch_one(pool)
+                .await
+                .map_err(|e| (e.to_string(), false))?;
+                let st = if totals.2 <= 0 {
+                    "PAID"
+                } else if totals.1 > 0 {
+                    "PARTIAL"
+                } else {
+                    "UNPAID"
+                };
+                (totals.0, totals.1, totals.2, st.to_string())
+            }
+        };
 
         let body = build_payment_confirmation_message(
             &customer_name,
             &shop_name,
-            &tx_number,
             amount,
+            total_debt,
             total_paid,
             remaining,
-            status,
+            &status,
+            &allocation_rows,
         );
-        (Some(tx_id), "PAYMENT_CONFIRMATION", body)
+        (first_tx_id, "PAYMENT_CONFIRMATION", body)
     };
 
     let access_token = decrypt_secret(&enc_token, &config.token_encryption_key)

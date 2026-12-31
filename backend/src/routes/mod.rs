@@ -83,6 +83,7 @@ impl Modify for SecurityAddon {
         transactions::handler::get_transaction,
         transactions::handler::void_transaction,
         payments::handler::add_payment,
+        payments::handler::add_customer_payment,
         payments::handler::list_transaction_payments,
         payments::handler::list_payments,
         payments::handler::get_payment,
@@ -344,6 +345,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/debts/customers/:id",
             get(debts::handler::customer_debt_detail),
+        )
+        .route(
+            "/debts/customers/:id/payments",
+            post(payments::handler::add_customer_payment),
         )
         .route(
             "/dashboard/summary",

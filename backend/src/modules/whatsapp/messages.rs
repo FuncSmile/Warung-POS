@@ -80,30 +80,76 @@ Terima kasih.",
     )
 }
 
+/// Konfirmasi pembayaran utang dengan angka KESELURUHAN pelanggan:
+/// total hutang, total sudah dibayar, dan sisa utang keseluruhan,
+/// plus rincian transaksi yang dialokasikan pada pembayaran ini.
 pub fn build_payment_confirmation_message(
     customer_name: &str,
     shop_name: &str,
-    transaction_number: &str,
     payment_amount: i64,
-    cumulative_paid: i64,
+    total_debt: i64,
+    total_paid: i64,
     remaining_debt: i64,
     payment_status: &str,
+    allocations: &[(String, i64)],
 ) -> String {
+    let mut allocation_lines = String::new();
+    for (transaction_number, amount) in allocations {
+        allocation_lines.push_str(&format!(
+            "- {}: {}\n",
+            transaction_number,
+            format_rupiah(*amount)
+        ));
+    }
+    let allocation_section = if allocation_lines.is_empty() {
+        String::new()
+    } else {
+        format!("Rincian transaksi yang dibayar:\n{}\n", allocation_lines)
+    };
     format!(
         "Halo {},\n\n\
 Pembayaran utang Anda di {} telah diterima.\n\
-No. Transaksi: {}\n\
 Jumlah pembayaran: {}\n\
-Total pembayaran kumulatif: {}\n\
-Sisa utang: {}\n\
+Total Hutang: {}\n\
+Sudah Dibayar: {}\n\
+Sisa utang keseluruhan: {}\n\
 Status pembayaran: {}\n\n\
+{}\
 Terima kasih.",
         customer_name,
         shop_name,
-        transaction_number,
         format_rupiah(payment_amount),
-        format_rupiah(cumulative_paid),
+        format_rupiah(total_debt),
+        format_rupiah(total_paid),
         format_rupiah(remaining_debt),
         payment_status,
+        allocation_section,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn payment_confirmation_shows_overall_totals_and_allocations() {
+        let msg = build_payment_confirmation_message(
+            "Budi",
+            "Warung Test",
+            15_000,
+            30_000,
+            15_000,
+            15_000,
+            "PARTIAL",
+            &[(
+                "TRX-20270101-AAA".to_string(),
+                15_000,
+            )],
+        );
+        assert!(msg.contains("Jumlah pembayaran: Rp15.000"));
+        assert!(msg.contains("Total Hutang: Rp30.000"));
+        assert!(msg.contains("Sudah Dibayar: Rp15.000"));
+        assert!(msg.contains("Sisa utang keseluruhan: Rp15.000"));
+        assert!(msg.contains("Rincian transaksi yang dibayar:\n- TRX-20270101-AAA: Rp15.000"));
+    }
 }

@@ -87,7 +87,7 @@ pub async fn load_unpaid_debt_reminder_context_conn(
         "SELECT t.id,
                 t.total_amount,
                 COALESCE(tp.paid, 0)::BIGINT AS total_paid,
-                (t.total_amount - COALESCE(tp.paid, 0))::BIGINT AS remaining_debt,
+                GREATEST(t.total_amount - COALESCE(tp.paid, 0), 0)::BIGINT AS remaining_debt,
                 t.created_at
          FROM transactions t
          LEFT JOIN (
@@ -100,7 +100,6 @@ pub async fn load_unpaid_debt_reminder_context_conn(
            AND t.customer_id = $2
            AND t.transaction_status = 'ACTIVE'
            AND t.transaction_type = 'CREDIT'
-           AND (t.total_amount - COALESCE(tp.paid, 0)) > 0
          ORDER BY t.created_at ASC",
     )
     .bind(user_id)
@@ -115,9 +114,18 @@ pub async fn load_unpaid_debt_reminder_context_conn(
     let mut tx_ids: Vec<Uuid> = Vec::with_capacity(txs.len());
 
     for row in &txs {
+        // Total utang & total dibayar selalu dihitung dari SELURUH transaksi
+        // kredit aktif pelanggan (termasuk yang sudah lunas) agar konsisten
+        // dengan kartu ringkasan dan riwayat pembayaran.
         total_debt = total_debt.saturating_add(row.total_amount);
         total_paid = total_paid.saturating_add(row.total_paid);
         remaining_debt = remaining_debt.saturating_add(row.remaining_debt);
+
+        if row.remaining_debt <= 0 {
+            continue;
+        }
+
+        // Detail item & tanggal hanya dari transaksi yang masih ada sisa utang.
         tx_ids.push(row.id);
 
         let local_date = row.created_at.with_timezone(&tz).date_naive();

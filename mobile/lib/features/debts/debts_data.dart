@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/network/dio_client.dart';
@@ -112,6 +113,72 @@ class CustomerDebtDetailModel {
       );
 }
 
+class CustomerDebtPaymentAllocationModel {
+  const CustomerDebtPaymentAllocationModel({
+    required this.transactionId,
+    required this.transactionNumber,
+    required this.amount,
+    required this.totalAmount,
+    required this.totalPaid,
+    required this.remainingDebt,
+    required this.paymentStatus,
+  });
+
+  final String transactionId;
+  final String transactionNumber;
+  final int amount;
+  final int totalAmount;
+  final int totalPaid;
+  final int remainingDebt;
+  final String paymentStatus;
+
+  factory CustomerDebtPaymentAllocationModel.fromJson(
+          Map<String, dynamic> json) =>
+      CustomerDebtPaymentAllocationModel(
+        transactionId: json['transaction_id'] as String,
+        transactionNumber: json['transaction_number'] as String,
+        amount: (json['amount'] as num).toInt(),
+        totalAmount: (json['total_amount'] as num).toInt(),
+        totalPaid: (json['total_paid'] as num).toInt(),
+        remainingDebt: (json['remaining_debt'] as num).toInt(),
+        paymentStatus: json['payment_status'] as String,
+      );
+}
+
+class CustomerDebtPaymentResultModel {
+  const CustomerDebtPaymentResultModel({
+    required this.customerId,
+    required this.customerName,
+    required this.amount,
+    required this.totalDebt,
+    required this.totalPaid,
+    required this.remainingDebt,
+    required this.payments,
+  });
+
+  final String customerId;
+  final String customerName;
+  final int amount;
+  final int totalDebt;
+  final int totalPaid;
+  final int remainingDebt;
+  final List<CustomerDebtPaymentAllocationModel> payments;
+
+  factory CustomerDebtPaymentResultModel.fromJson(Map<String, dynamic> json) =>
+      CustomerDebtPaymentResultModel(
+        customerId: json['customer_id'] as String,
+        customerName: json['customer_name'] as String,
+        amount: (json['amount'] as num).toInt(),
+        totalDebt: (json['total_debt'] as num).toInt(),
+        totalPaid: (json['total_paid'] as num).toInt(),
+        remainingDebt: (json['remaining_debt'] as num).toInt(),
+        payments: (json['payments'] as List<dynamic>? ?? [])
+            .map((e) => CustomerDebtPaymentAllocationModel.fromJson(
+                e as Map<String, dynamic>))
+            .toList(),
+      );
+}
+
 class DebtsRepository {
   DebtsRepository(this._client);
   final DioClient _client;
@@ -151,6 +218,34 @@ class DebtsRepository {
       final res = await _client.raw
           .get<Map<String, dynamic>>('/debts/customers/$customerId');
       return CustomerDebtDetailModel.fromJson(
+          res.data!['data'] as Map<String, dynamic>);
+    } catch (e) {
+      throw DioClient.mapError(e);
+    }
+  }
+
+  /// Bayar cicilan / lunasi seluruh utang pelanggan.
+  /// Backend mengalokasikan nominal secara FIFO ke transaksi utang terlama.
+  Future<CustomerDebtPaymentResultModel> payCustomerDebt({
+    required String customerId,
+    required int amount,
+    required String paymentMethod,
+    String? notes,
+    String? idempotencyKey,
+  }) async {
+    try {
+      final res = await _client.raw.post<Map<String, dynamic>>(
+        '/debts/customers/$customerId/payments',
+        options: idempotencyKey != null
+            ? Options(headers: {'Idempotency-Key': idempotencyKey})
+            : null,
+        data: {
+          'amount': amount,
+          'payment_method': paymentMethod,
+          'notes': notes,
+        },
+      );
+      return CustomerDebtPaymentResultModel.fromJson(
           res.data!['data'] as Map<String, dynamic>);
     } catch (e) {
       throw DioClient.mapError(e);

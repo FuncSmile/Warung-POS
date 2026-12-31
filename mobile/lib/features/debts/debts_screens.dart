@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../app/theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/common_widgets.dart';
+import '../customers/customers_data.dart';
+import '../reports/reports_data.dart';
+import '../transactions/transactions_data.dart';
 import '../whatsapp/whatsapp_launcher.dart';
 import 'debts_data.dart';
 
@@ -171,6 +175,49 @@ class CustomerDebtDetailScreen extends ConsumerWidget {
   const CustomerDebtDetailScreen({super.key, required this.customerId});
   final String customerId;
 
+  Future<void> _openCustomerPaymentDialog(
+    BuildContext context,
+    WidgetRef ref,
+    CustomerDebtDetailModel detail,
+  ) async {
+    final result = await showDialog<CustomerDebtPaymentResultModel>(
+      context: context,
+      builder: (ctx) => _CustomerDebtPaymentDialog(detail: detail),
+    );
+    if (!context.mounted || result == null) return;
+
+    ref.invalidate(customerDebtDetailProvider(customerId));
+    ref.invalidate(debtsListProvider);
+    ref.invalidate(debtSummaryProvider);
+    ref.invalidate(dashboardSummaryProvider);
+    ref.invalidate(customersListProvider);
+    ref.invalidate(customersFilteredListProvider);
+    ref.invalidate(transactionsListProvider);
+    ref.invalidate(transactionDetailProvider);
+
+    final phone = detail.whatsappPhone;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Pembayaran berhasil • Sisa ${Formatters.rupiah(result.remainingDebt)}',
+        ),
+        action: phone != null
+            ? SnackBarAction(
+                label: 'Kirim WA',
+                onPressed: () {
+                  final msg =
+                      'Halo ${detail.customerName},\nPembayaran sebesar ${Formatters.rupiah(result.amount)} telah diterima.\nTotal utang: ${Formatters.rupiah(result.totalDebt)}\nSudah dibayar: ${Formatters.rupiah(result.totalPaid)}\nSisa utang: ${Formatters.rupiah(result.remainingDebt)}.\nTerima kasih.';
+                  WhatsAppLauncher.launchClickToChat(
+                    phone: phone,
+                    message: msg,
+                  );
+                },
+              )
+            : null,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final detailAsync = ref.watch(customerDebtDetailProvider(customerId));
@@ -213,6 +260,19 @@ class CustomerDebtDetailScreen extends ConsumerWidget {
                               AppTheme.danger),
                         ],
                       ),
+                      if (detail.remainingDebt > 0) ...[
+                        const SizedBox(height: 14),
+                        FilledButton.icon(
+                          key: const Key('customer_debt_pay_button'),
+                          onPressed: () => _openCustomerPaymentDialog(
+                              context, ref, detail),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size.fromHeight(46),
+                          ),
+                          icon: const Icon(Icons.payments_outlined),
+                          label: const Text('Cicil / Bayar Utang'),
+                        ),
+                      ],
                       if (detail.clickToChatUrl != null) ...[
                         const SizedBox(height: 14),
                         OutlinedButton.icon(
@@ -315,6 +375,253 @@ class CustomerDebtDetailScreen extends ConsumerWidget {
           Formatters.rupiah(amount),
           style: TextStyle(
               fontSize: 14, fontWeight: FontWeight.w800, color: color),
+        ),
+      ],
+    );
+  }
+}
+
+class _CustomerDebtPaymentDialog extends ConsumerStatefulWidget {
+  const _CustomerDebtPaymentDialog({required this.detail});
+
+  final CustomerDebtDetailModel detail;
+
+  @override
+  ConsumerState<_CustomerDebtPaymentDialog> createState() =>
+      _CustomerDebtPaymentDialogState();
+}
+
+class _CustomerDebtPaymentDialogState
+    extends ConsumerState<_CustomerDebtPaymentDialog> {
+  final _amountCtrl = TextEditingController();
+  final _notesCtrl = TextEditingController();
+  String _method = 'CASH';
+  bool _submitting = false;
+  String? _error;
+  String _idempotencyKey = const Uuid().v4();
+  String? _lastPayload;
+
+  @override
+  void initState() {
+    super.initState();
+    _amountCtrl.addListener(_onAmountChanged);
+  }
+
+  void _onAmountChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _amountCtrl.removeListener(_onAmountChanged);
+    _amountCtrl.dispose();
+    _notesCtrl.dispose();
+    super.dispose();
+  }
+
+  int? _parseAmount() {
+    final raw = _amountCtrl.text.trim();
+    final isValidDigits = RegExp(r'^\d+$').hasMatch(raw);
+    final isValidGrouped = RegExp(r'^\d{1,3}(\.\d{3})*$').hasMatch(raw);
+    if (!isValidDigits && !isValidGrouped) return null;
+    return int.tryParse(raw.replaceAll('.', ''));
+  }
+
+  List<TransactionSummaryModel> _unpaidOldestFirst() {
+    final list = widget.detail.transactions
+        .where((tx) => tx.remainingDebt > 0)
+        .toList();
+    list.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    return list;
+  }
+
+  List<({TransactionSummaryModel tx, int amount})> _previewAllocation(
+      int amount) {
+    var left = amount;
+    final out = <({TransactionSummaryModel tx, int amount})>[];
+    for (final tx in _unpaidOldestFirst()) {
+      if (left <= 0) break;
+      final alloc = tx.remainingDebt < left ? tx.remainingDebt : left;
+      out.add((tx: tx, amount: alloc));
+      left -= alloc;
+    }
+    return out;
+  }
+
+  Future<void> _submit() async {
+    final amount = _parseAmount();
+    if (amount == null ||
+        amount <= 0 ||
+        amount > widget.detail.remainingDebt) {
+      setState(() {
+        _error =
+            'Nominal pembayaran harus > 0 dan tidak melebihi sisa utang (${Formatters.rupiah(widget.detail.remainingDebt)})';
+      });
+      return;
+    }
+
+    final notes = _notesCtrl.text.trim();
+    final payload = '$amount|$_method|$notes';
+    if (_lastPayload != payload) {
+      _idempotencyKey = const Uuid().v4();
+      _lastPayload = payload;
+    }
+
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+
+    try {
+      final result = await ref.read(debtsRepositoryProvider).payCustomerDebt(
+            customerId: widget.detail.customerId,
+            amount: amount,
+            paymentMethod: _method,
+            notes: notes.isEmpty ? null : notes,
+            idempotencyKey: _idempotencyKey,
+          );
+      if (mounted) {
+        Navigator.of(context).pop(result);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _error = e.toString();
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final detail = widget.detail;
+    final amount = _parseAmount();
+    final preview = (amount != null &&
+            amount > 0 &&
+            amount <= detail.remainingDebt)
+        ? _previewAllocation(amount)
+        : const <({TransactionSummaryModel tx, int amount})>[];
+
+    return AlertDialog(
+      title: const Text('Cicil / Bayar Utang'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              detail.customerName,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Total utang: ${Formatters.rupiah(detail.totalDebt)}\n'
+              'Sudah dibayar: ${Formatters.rupiah(detail.totalPaid)}\n'
+              'Sisa utang: ${Formatters.rupiah(detail.remainingDebt)}',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('customer_debt_payment_amount_field'),
+              controller: _amountCtrl,
+              enabled: !_submitting,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(
+                labelText: 'Jumlah Pembayaran',
+                prefixText: 'Rp',
+                suffixIcon: TextButton(
+                  onPressed: _submitting
+                      ? null
+                      : () {
+                          _amountCtrl.text =
+                              detail.remainingDebt.toString();
+                        },
+                  child: const Text('Lunasi'),
+                ),
+              ),
+            ),
+            if (preview.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              const Text(
+                'Alokasi otomatis (utang terlama dulu):',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 4),
+              for (final p in preview)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          p.tx.transactionNumber,
+                          style: const TextStyle(fontSize: 12.5),
+                        ),
+                      ),
+                      Text(
+                        Formatters.rupiah(p.amount),
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              initialValue: _method,
+              decoration:
+                  const InputDecoration(labelText: 'Metode Pembayaran'),
+              items: const [
+                DropdownMenuItem(value: 'CASH', child: Text('Tunai')),
+                DropdownMenuItem(
+                    value: 'BANK_TRANSFER', child: Text('Transfer Bank')),
+                DropdownMenuItem(value: 'QRIS', child: Text('QRIS')),
+                DropdownMenuItem(value: 'OTHER', child: Text('Lainnya')),
+              ],
+              onChanged: _submitting
+                  ? null
+                  : (v) => setState(() => _method = v ?? 'CASH'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _notesCtrl,
+              enabled: !_submitting,
+              decoration:
+                  const InputDecoration(labelText: 'Catatan (opsional)'),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _error!,
+                style: const TextStyle(
+                  color: AppTheme.danger,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _submitting ? null : () => Navigator.pop(context),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          key: const Key('customer_debt_payment_submit_button'),
+          style: FilledButton.styleFrom(minimumSize: const Size(100, 40)),
+          onPressed: _submitting ? null : _submit,
+          child: _submitting
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Simpan'),
         ),
       ],
     );
